@@ -1,6 +1,6 @@
 // Optional. The easier way to give the 4" CYD a WiFi network is a file named
 // wifi.txt in the SD card's top folder: network name on line 1, password on
-// line 2. That works with the ready-made .bin files. Settings here are only
+// line 2, repeated for more networks. That works with the ready-made .bin files. Settings here are only
 // used when there is no wifi.txt; copy to include/cyd4_config.h (git-ignored).
 #pragma once
 

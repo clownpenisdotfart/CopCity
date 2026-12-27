@@ -35,6 +35,10 @@ const char* failedPart();
 // boot screen when something failed; "" otherwise.
 const char* failDetail();
 
+// Shuts Bluetooth down to free its memory (about as much as an HTTPS
+// download needs). begin() starts it again.
+void stopBle();
+
 // Pops one received message. Non-blocking.
 bool receive(Frame& f);
 

@@ -20,7 +20,7 @@ namespace daily {
 namespace {
 
 constexpr const char* kDir = "/daily";
-constexpr const char* kWifiFile = "/wifi.txt";  // line 1: network name, line 2: password
+constexpr const char* kWifiFile = "/wifi.txt";
 constexpr uint32_t kFirstTryMs = 15 * 1000;  // let the screen and radio settle first
 constexpr uint32_t kRetryMs = 10 * 60 * 1000;
 constexpr size_t kMaxBody = 32 * 1024;
@@ -28,38 +28,56 @@ constexpr size_t kMaxBody = 32 * 1024;
 ui::Daily g_daily;
 char g_status[24] = "";
 uint32_t g_next_ms = kFirstTryMs;
-char g_ssid[33] = CYD4_WIFI_SSID;
-char g_pass[65] = CYD4_WIFI_PASSWORD;
 
-// Reads the network from /wifi.txt on the SD card, so a ready-made .bin
-// works without rebuilding. Falls back to include/cyd4_config.h.
+struct Network {
+  char ssid[33];
+  char pass[65];
+};
+constexpr int kMaxNetworks = 8;
+Network g_nets[kMaxNetworks] = {{CYD4_WIFI_SSID, CYD4_WIFI_PASSWORD}};
+int g_n_nets = CYD4_WIFI_SSID[0] ? 1 : 0;
+int g_last_net = 0;  // the one that worked last time is tried first
+
+// Reads one line without its line ending or trailing spaces. Returns false
+// at the end of the file.
+bool readLine(File& f, char* out, size_t cap) {
+  if (!f.available()) return false;
+  size_t n = 0;
+  while (f.available()) {
+    const int ch = f.read();
+    if (ch < 0 || ch == '\n') break;
+    if (ch != '\r' && n < cap - 1) out[n++] = (char)ch;
+  }
+  while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '\t')) n--;
+  out[n] = '\0';
+  return true;
+}
+
+// Reads the networks from /wifi.txt on the SD card, so a ready-made .bin
+// works without rebuilding. Each network is a name line followed by a
+// password line (left empty for an open network); empty lines before a name
+// are skipped. Falls back to include/cyd4_config.h.
 void loadWifi() {
   if (!sdlog::ready() || !SD.exists(kWifiFile)) return;
   File f = SD.open(kWifiFile);
   if (!f) return;
-  char line[2][65] = {"", ""};
-  int li = 0;
-  size_t n = 0;
-  while (f.available() && li < 2) {
-    const int ch = f.read();
-    if (ch < 0) break;
-    if (ch == '\n') {
-      line[li++][n] = '\0';
-      n = 0;
-    } else if (ch != '\r' && n < sizeof(line[0]) - 1) {
-      line[li][n++] = (char)ch;
-    }
+  int n = 0;
+  char line[80];
+  bool first = true;
+  while (n < kMaxNetworks && readLine(f, line, sizeof(line))) {
+    const char* name = line;
+    if (first && strncmp(line, "\xEF\xBB\xBF", 3) == 0) name += 3;  // marker some editors add
+    first = false;
+    if (!name[0]) continue;
+    Network& net = g_nets[n++];
+    snprintf(net.ssid, sizeof(net.ssid), "%s", name);
+    if (!readLine(f, line, sizeof(line))) line[0] = '\0';
+    snprintf(net.pass, sizeof(net.pass), "%s", line);
   }
-  if (li < 2) line[li][n] = '\0';
   f.close();
-  // Trim trailing spaces and tabs left by text editors.
-  for (auto& l : line) {
-    size_t len = strlen(l);
-    while (len > 0 && (l[len - 1] == ' ' || l[len - 1] == '\t')) l[--len] = '\0';
-  }
-  if (!line[0][0]) return;
-  snprintf(g_ssid, sizeof(g_ssid), "%s", line[0]);
-  snprintf(g_pass, sizeof(g_pass), "%s", line[1]);
+  if (n == 0) return;
+  g_n_nets = n;
+  if (g_last_net >= n) g_last_net = 0;
 }
 
 void copy(char* dst, size_t n, const char* src) {
@@ -116,10 +134,24 @@ void save(const String& body) {
 }
 
 bool connect() {
-  WiFi.begin(g_ssid, g_pass);
-  const uint32_t start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) delay(100);
-  return WiFi.status() == WL_CONNECTED;
+  for (int i = 0; i < g_n_nets; i++) {
+    const int idx = (g_last_net + i) % g_n_nets;
+    WiFi.begin(g_nets[idx].ssid, g_nets[idx].pass[0] ? g_nets[idx].pass : nullptr);
+    const uint32_t start = millis();
+    while (millis() - start < 10000) {
+      const wl_status_t st = WiFi.status();
+      if (st == WL_CONNECTED) {
+        g_last_net = idx;
+        return true;
+      }
+      // "Not in range" is known early; no need to wait out the 10 s.
+      if (st == WL_NO_SSID_AVAIL && millis() - start > 3000) break;
+      delay(100);
+    }
+    WiFi.disconnect(false, false);
+    delay(100);
+  }
+  return false;
 }
 
 // Plain HTTPS GET. HTTPClient is avoided on purpose: its cookie code links
@@ -159,7 +191,7 @@ bool download(String& body) {
     if (n == 0 || (n == 1 && line[0] == '\r')) break;
   }
   body = "";
-  body.reserve(8 * 1024);
+  body.reserve(2 * 1024);
   const uint32_t start = millis();
   while ((client.connected() || client.available()) && millis() - start < 15000) {
     while (client.available()) {
@@ -177,7 +209,7 @@ bool download(String& body) {
 
 }  // namespace
 
-bool configured() { return g_ssid[0] != '\0'; }
+bool configured() { return g_n_nets > 0; }
 
 void begin() {
   loadWifi();
@@ -202,16 +234,20 @@ void begin() {
 }
 
 bool syncNow(uint32_t now_ms) {
-  if (!configured()) loadWifi();  // the card may have gone in after boot
+  loadWifi();  // the card may have been changed since boot
   if (!configured()) {
     copy(g_status, sizeof(g_status), "WiFi not set");
     return false;
   }
   String body;
+  // The secure download doesn't fit in memory next to Bluetooth, so both
+  // listeners stop until it is done.
   rx::pauseWifi();
-  bool ok = connect() && download(body);
+  rx::stopBle();
+  const bool joined = connect();
+  bool ok = joined && download(body);
+  log_i("daily: joined %d, downloaded %d, free %u", joined, ok, (unsigned)ESP.getFreeHeap());
   WiFi.disconnect(false, false);
-  rx::resumeWifi();
 
   ok = ok && parse(body.c_str(), body.length());
   if (ok) {
@@ -219,9 +255,12 @@ bool syncNow(uint32_t now_ms) {
     snprintf(g_status, sizeof(g_status), "synced %s", g_daily.date + 5);
     g_next_ms = now_ms + CYD4_DAILY_CHECK_HOURS * 3600UL * 1000UL;
   } else {
-    copy(g_status, sizeof(g_status), "sync failed");
+    copy(g_status, sizeof(g_status), joined ? "download failed" : "couldn't join WiFi");
     g_next_ms = now_ms + kRetryMs;
   }
+  body = String();
+  rx::resumeWifi();
+  rx::begin(2);  // Bluetooth back on; the main loop keeps retrying if this fails
   return ok;
 }
 

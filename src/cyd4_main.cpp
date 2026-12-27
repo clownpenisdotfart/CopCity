@@ -18,6 +18,7 @@
 #include "odid.h"
 #include "rid_rx.h"
 #include "sdlog.h"
+#include "strips.h"
 #include "ui.h"
 
 namespace {
@@ -124,7 +125,7 @@ constexpr int kBtnY = kTopH + ui::kH * kScale;  // 295
 constexpr int kBtnH = 320 - kBtnY;
 
 Cyd4Display g_lcd;
-ui::Canvas g_canvas(&g_lcd);
+StripRenderer g_strips;
 DroneTable g_table;
 bool g_radio_ok = false;
 int64_t g_utc_base_s = 0;
@@ -151,7 +152,12 @@ struct Button {
   void (*action)(uint32_t now);
 };
 
-void present() { g_canvas.pushRotateZoom(&g_lcd, 240, kTopH + ui::kH, 0, kScale, kScale); }
+template <typename Draw>
+void present(Draw draw) {
+  g_lcd.startWrite();
+  g_strips.render(g_lcd, 0, kTopH, kScale, draw);
+  g_lcd.endWrite();
+}
 
 void toast(const char* text, uint32_t now) {
   snprintf(g_toast, sizeof(g_toast), "%s", text);
@@ -272,25 +278,8 @@ void drawChrome() {
   g_buttons_dirty = false;
 }
 
-// The radios have already taken their memory by now. Full colour needs one
-// 65 KB block; when that would leave too little for a DAILY download (or
-// doesn't fit at all) the screen buffer drops to 256 colours, half the size.
-void createCanvas() {
-  constexpr size_t kFullColour = ui::kW * ui::kH * 2;
-  constexpr size_t kKeepFree = 50 * 1024;
-  const size_t block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-  const size_t free = heap_caps_get_free_size(MALLOC_CAP_8BIT);
-  const bool full = block > kFullColour && free > kFullColour + kKeepFree;
-  g_canvas.setColorDepth(full ? 16 : 8);
-  const bool ok = g_canvas.createSprite(ui::kW, ui::kH) != nullptr;
-  Serial.printf("drone-log cyd4: screen buffer %d-bit %s, was %u free, block %u\n", full ? 16 : 8, ok ? "ok" : "FAILED",
-                (unsigned)free, (unsigned)block);
-  if (!ok) g_lcd.drawString("Not enough memory for the screen. Press RESET.", 16, 180);
-}
-
 void bootScreen(ui::Step sd, ui::Step radio) {
-  ui::drawBoot(g_canvas, sd, radio, rx::failedPart(), rx::failDetail());
-  present();
+  present([&](ui::Canvas& c) { ui::drawBoot(c, sd, radio, rx::failedPart(), rx::failDetail()); });
 }
 
 void redraw(uint32_t now) {
@@ -315,16 +304,17 @@ void redraw(uint32_t now) {
   st.count = n;
   st.keys = false;
 
-  if (g_daily) {
-    ui::drawDaily(g_canvas, st, daily::get(), g_page, g_scroll, daily::status());
-  } else if (g_detail) {
-    ui::drawDetail(g_canvas, st, *list[g_selected], g_selected, n, g_page, now);
-  } else {
-    ui::drawList(g_canvas, st, list, n, g_selected, now);
-  }
-  if (now < g_toast_until) ui::drawToast(g_canvas, g_toast);
   if (g_buttons_dirty) drawChrome();
-  present();
+  present([&](ui::Canvas& c) {
+    if (g_daily) {
+      ui::drawDaily(c, st, daily::get(), g_page, g_scroll, daily::status());
+    } else if (g_detail) {
+      ui::drawDetail(c, st, *list[g_selected], g_selected, n, g_page, now);
+    } else {
+      ui::drawList(c, st, list, n, g_selected, now);
+    }
+    if (now < g_toast_until) ui::drawToast(c, g_toast);
+  });
 }
 
 void onTap(int x, int y, uint32_t now) {
@@ -477,19 +467,17 @@ void setup() {
 #ifdef CYD4_RESISTIVE
   touchCalibration();
 #endif
-  // The radio stacks start before the 65 KB screen buffer is allocated, so
-  // they get first pick of the ESP32's memory.
+  // Reads the newest saved copy while there is still plenty of memory.
+  daily::begin();
   // Dim the backlight while the radios start: the 4" panel's LEDs plus the
   // radio calibration burst can sag a weak charger enough to fail BLE.
   g_lcd.setBrightness(30);
   delay(300);
   g_radio_ok = rx::begin();
   g_lcd.setBrightness(200);
-  createCanvas();
   Serial.printf("drone-log cyd4: radio %s %s %s\n", g_radio_ok ? "ok" : "FAILED:", rx::failedPart(), rx::failDetail());
   bootScreen(sd, g_radio_ok ? ui::Step::kOk : ui::Step::kFailed);
   if (!g_radio_ok) delay(6000);  // leave time to read what failed
-  daily::begin();
   delay(900);
   g_last_sd_try = g_last_radio_try = millis();
   redraw(millis());

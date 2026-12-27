@@ -292,6 +292,11 @@ const char* failDetail() {
   return buf;
 }
 
+void stopBle() {
+  g_ble_ready = false;
+  BLEDevice::deinit(false);  // false: keep the option to start it again
+}
+
 bool wifiReady() { return g_wifi_ready; }
 bool bleReady() { return g_ble_ready; }
 bool receive(Frame& f) { return g_queue && xQueueReceive(g_queue, &f, 0) == pdTRUE; }

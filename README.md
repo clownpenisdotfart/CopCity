@@ -114,10 +114,13 @@ after a restart even without WiFi.
 
 To let it download, put a file named `wifi.txt` in the SD card's top folder
 with the WiFi network name on the first line and the password on the second.
+For more networks (up to 8), keep going the same way: name, password, name,
+password. Empty lines between networks are fine; for a network without a
+password, leave its password line empty. The CYD tries them in order.
 (If you build the firmware yourself you can use `include/cyd4_config.h`
 instead.) It only downloads the summary; nothing is uploaded. While it
-downloads (a few seconds), Remote ID WiFi capture pauses; Bluetooth keeps
-listening.
+downloads (a few seconds), Remote ID listening pauses, because the ESP32 can't fit
+the secure download and Bluetooth in memory together.
 
 The daily copy itself is made by `.github/workflows/daily-snapshot.yml`,
 which runs `tools/snapshot/daily_snapshot.py` on GitHub once a day (14:23 UTC,

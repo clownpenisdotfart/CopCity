@@ -222,7 +222,7 @@ void emptyState(Canvas& c, const Status& st, uint32_t now) {
   c.drawString(st.radio_ok ? "drones..." : "to start", tx, kBodyY + 38);
   c.setFont(kSmall);
   c.setTextColor(kMuted);
-  c.drawString(st.radio_ok ? "WiFi + Bluetooth" : "Restart the Cardputer.", tx, kBodyY + 60);
+  c.drawString(st.radio_ok ? "WiFi + Bluetooth" : (st.keys ? "Restart the Cardputer." : "Trying again..."), tx, kBodyY + 60);
   if (st.radio_ok) c.drawString("Remote ID, receive only", tx, kBodyY + 70);
 }
 

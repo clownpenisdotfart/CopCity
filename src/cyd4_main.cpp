@@ -111,6 +111,7 @@ constexpr uint32_t kExpireMs = 10 * 60 * 1000;
 constexpr uint32_t kRedrawMs = 250;  // a full 2x frame takes ~100 ms over SPI
 constexpr uint32_t kFlushMs = 2000;
 constexpr uint32_t kSdRetryMs = 5000;
+constexpr uint32_t kRadioRetryMs = 15000;
 constexpr uint32_t kToastMs = 1500;
 constexpr uint32_t kLongPressMs = 600;
 constexpr int kBootPin = 0;
@@ -143,6 +144,7 @@ bool g_boot_long = false;
 uint32_t g_last_redraw = 0;
 uint32_t g_last_flush = 0;
 uint32_t g_last_sd_try = 0;
+uint32_t g_last_radio_try = 0;
 
 struct Button {
   const char* label;
@@ -268,6 +270,22 @@ void drawChrome() {
     g_lcd.drawString(b[i].label, i * w + (w - tw) / 2, kBtnY + 4);
   }
   g_buttons_dirty = false;
+}
+
+// The radios have already taken their memory by now. Full colour needs one
+// 65 KB block; when that would leave too little for a DAILY download (or
+// doesn't fit at all) the screen buffer drops to 256 colours, half the size.
+void createCanvas() {
+  constexpr size_t kFullColour = ui::kW * ui::kH * 2;
+  constexpr size_t kKeepFree = 50 * 1024;
+  const size_t block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  const size_t free = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+  const bool full = block > kFullColour && free > kFullColour + kKeepFree;
+  g_canvas.setColorDepth(full ? 16 : 8);
+  const bool ok = g_canvas.createSprite(ui::kW, ui::kH) != nullptr;
+  Serial.printf("drone-log cyd4: screen buffer %d-bit %s, was %u free, block %u\n", full ? 16 : 8, ok ? "ok" : "FAILED",
+                (unsigned)free, (unsigned)block);
+  if (!ok) g_lcd.drawString("Not enough memory for the screen. Press RESET.", 16, 180);
 }
 
 void bootScreen(ui::Step sd, ui::Step radio) {
@@ -467,14 +485,13 @@ void setup() {
   delay(300);
   g_radio_ok = rx::begin();
   g_lcd.setBrightness(200);
-  g_canvas.setColorDepth(16);
-  g_canvas.createSprite(ui::kW, ui::kH);
+  createCanvas();
   Serial.printf("drone-log cyd4: radio %s %s %s\n", g_radio_ok ? "ok" : "FAILED:", rx::failedPart(), rx::failDetail());
   bootScreen(sd, g_radio_ok ? ui::Step::kOk : ui::Step::kFailed);
   if (!g_radio_ok) delay(6000);  // leave time to read what failed
   daily::begin();
   delay(900);
-  g_last_sd_try = millis();
+  g_last_sd_try = g_last_radio_try = millis();
   redraw(millis());
 }
 
@@ -494,6 +511,13 @@ void loop() {
   if (!sdlog::ready() && now - g_last_sd_try >= kSdRetryMs) {
     sdlog::begin();
     g_last_sd_try = now;
+  }
+  g_radio_ok = rx::wifiReady() && rx::bleReady();
+  if (!g_radio_ok && now - g_last_radio_try >= kRadioRetryMs) {
+    g_radio_ok = rx::begin(1);
+    Serial.printf("drone-log cyd4: radio retry %s %s %s\n", g_radio_ok ? "ok" : "FAILED:", rx::failedPart(), rx::failDetail());
+    g_last_radio_try = millis();
+    g_last_redraw = 0;
   }
   if (now - g_last_redraw >= kRedrawMs) {
     redraw(now);

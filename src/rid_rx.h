@@ -20,7 +20,24 @@ struct Frame {
   uint8_t msg[odid::kMsgSize];
 };
 
-bool begin();
+// Starts WiFi capture and BLE scanning, trying each up to `tries` times. Returns false
+// if either half failed; the half that started keeps running.
+// Call again to retry: a half that is already running is left alone.
+bool begin(int tries = 4);
+// Whether each half is really capturing (Bluetooth: scan start confirmed).
+bool wifiReady();
+bool bleReady();
+
+// "WiFi", "Bluetooth", "WiFi + Bluetooth", or "" when both started.
+const char* failedPart();
+
+// Why it failed plus free memory, e.g. "host, free 41k, block 30k", for the
+// boot screen when something failed; "" otherwise.
+const char* failDetail();
+
+// Shuts Bluetooth down to free its memory (about as much as an HTTPS
+// download needs). begin() starts it again.
+void stopBle();
 
 // Pops one received message. Non-blocking.
 bool receive(Frame& f);

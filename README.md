@@ -96,8 +96,12 @@ pio run -e cyd -t upload
 `env:cyd4` turns a 4" Cheap Yellow Display (ESP32-3248S040C, capacitive touch)
 into a handheld like the Cardputer: the same screens drawn at 2x, with touch
 buttons along the bottom and the board's SD slot for the CSV log. Use
-`env:cyd4r` for the resistive-touch board (ESP32-3248S040R). The BOOT button
+`env:cyd4r` for the resistive-touch boards (ESP32-3248S040R, and LCDwiki's
+"4.0inch ESP32-32E" E32R40T, which uses the same pins). The BOOT button
 also works: short press for the next drone, long press for details and back.
+On the resistive build, the first start asks you to tap four corner arrows
+and saves the calibration to `/touchcal.bin` on the SD card; hold BOOT while
+it starts to redo it. MENU restarts into Launcher if you installed with it.
 
 ```
 pio run -e cyd4 -t upload
@@ -119,10 +123,13 @@ after a restart even without WiFi.
 
 To let it download, put a file named `wifi.txt` in the SD card's top folder
 with the WiFi network name on the first line and the password on the second.
+For more networks (up to 8), keep going the same way: name, password, name,
+password. Empty lines between networks are fine; for a network without a
+password, leave its password line empty. The CYD tries them in order.
 (If you build the firmware yourself you can use `include/cyd4_config.h`
 instead.) It only downloads the summary; nothing is uploaded. While it
-downloads (a few seconds), Remote ID WiFi capture pauses; Bluetooth keeps
-listening.
+downloads (a few seconds), Remote ID listening pauses, because the ESP32 can't fit
+the secure download and Bluetooth in memory together.
 
 The daily copy itself is made by `.github/workflows/daily-snapshot.yml`,
 which runs `tools/snapshot/daily_snapshot.py` on GitHub once a day (14:23 UTC,

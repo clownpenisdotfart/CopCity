@@ -3,12 +3,14 @@
 #include <Arduino.h>
 #include <BLEDevice.h>
 #include <WiFi.h>
+#include <esp_heap_caps.h>
 #include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #if CONFIG_BT_NIMBLE_ENABLED
 #include <host/ble_gap.h>
 #else
+#include <esp_bt_main.h>
 #include <esp_gap_ble_api.h>
 #endif
 #include <string.h>
@@ -20,6 +22,8 @@ namespace {
 
 QueueHandle_t g_queue = nullptr;
 std::atomic<uint32_t> g_dropped{0};
+std::atomic<bool> g_wifi_ready{false};
+std::atomic<bool> g_ble_ready{false};
 
 // Spend every other dwell on channel 6, where NAN Remote ID lives and most
 // beacon Remote ID is seen, and sweep the rest of 2.4 GHz in between.
@@ -46,7 +50,7 @@ void push(const uint8_t* mac, int8_t rssi, uint8_t transport, uint8_t channel, c
   f.transport = transport;
   f.channel = channel;
   memcpy(f.msg, msg, odid::kMsgSize);
-  if (xQueueSend(g_queue, &f, 0) != pdTRUE) g_dropped++;
+  if (!g_queue || xQueueSend(g_queue, &f, 0) != pdTRUE) g_dropped++;
 }
 
 // Handles either a single message or a message pack (type 0xF).
@@ -136,6 +140,10 @@ void parseAdv(const uint8_t* p, size_t len, const uint8_t mac[6], int8_t rssi) {
 #if CONFIG_BT_NIMBLE_ENABLED
 // ESP32-S3 builds: NimBLE host.
 int onBleEvent(struct ble_gap_event* event, void*) {
+  if (event->type == BLE_GAP_EVENT_DISC_COMPLETE) {
+    g_ble_ready = false;
+    log_w("BLE scan ended");
+  }
   if (event->type != BLE_GAP_EVENT_DISC) return 0;
   const auto& d = event->disc;
   // NimBLE stores addresses little-endian; flip to display order.
@@ -157,6 +165,7 @@ bool scanBle(bool sharing) {
   uint8_t own_addr_type = BLE_OWN_ADDR_PUBLIC;
   int rc = ble_gap_disc(own_addr_type, BLE_HS_FOREVER, &params, onBleEvent, nullptr);
   if (rc != 0) log_e("ble_gap_disc failed: %d", rc);
+  g_ble_ready = rc == 0;
   return rc == 0;
 }
 
@@ -166,9 +175,31 @@ bool startBle() {
 }
 #else
 // Classic ESP32 builds (e.g. the CYD): Bluedroid host.
+// Asking for a scan only queues the request; whether it really started comes
+// back in these callbacks.
+constexpr int kScanPending = -1;
+std::atomic<int> g_scan_status{kScanPending};
+
 void onGapEvent(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t* param) {
   if (event == ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT) {
-    esp_ble_gap_start_scanning(0);  // 0 = scan until stopped
+    int status = param->scan_param_cmpl.status;
+    if (status == ESP_BT_STATUS_SUCCESS) {
+      status = esp_ble_gap_start_scanning(0);  // 0 = scan until stopped
+      if (status == ESP_OK) return;
+    }
+    log_e("BLE scan setup failed: %d", status);
+    g_scan_status = status;
+    return;
+  }
+  if (event == ESP_GAP_BLE_SCAN_START_COMPLETE_EVT) {
+    const int status = param->scan_start_cmpl.status;
+    log_i("BLE scan start status: %d", status);
+    g_ble_ready = status == ESP_BT_STATUS_SUCCESS;
+    g_scan_status = status;
+    return;
+  }
+  if (event == ESP_GAP_BLE_SCAN_STOP_COMPLETE_EVT) {
+    g_ble_ready = false;
     return;
   }
   if (event != ESP_GAP_BLE_SCAN_RESULT_EVT) return;
@@ -178,8 +209,17 @@ void onGapEvent(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t* param) {
   parseAdv(r.ble_adv, r.adv_data_len, r.bda, r.rssi);
 }
 
+char g_ble_why[24] = "";
+
 bool startBle() {
-  BLEDevice::init("");  // host only; we never advertise or connect
+  if (!BLEDevice::init("")) {  // host only; we never advertise or connect
+    snprintf(g_ble_why, sizeof(g_ble_why), btStarted() ? "host" : "controller");
+    // Clear out a half-started stack so the next try begins clean.
+    if (esp_bluedroid_get_status() == ESP_BLUEDROID_STATUS_ENABLED) esp_bluedroid_disable();
+    if (esp_bluedroid_get_status() == ESP_BLUEDROID_STATUS_INITIALIZED) esp_bluedroid_deinit();
+    btStop();
+    return false;
+  }
   BLEDevice::setCustomGapHandler(onGapEvent);
   esp_ble_scan_params_t params = {};
   params.scan_type = BLE_SCAN_TYPE_PASSIVE;  // no scan requests: receive only
@@ -188,9 +228,16 @@ bool startBle() {
   params.scan_interval = 0x60;  // 60 ms
   params.scan_window = 0x60;    // 100% duty (shared with WiFi via coex)
   params.scan_duplicate = BLE_SCAN_DUPLICATE_DISABLE;  // Remote ID repeats
+  g_scan_status = kScanPending;
   esp_err_t rc = esp_ble_gap_set_scan_params(&params);
-  if (rc != ESP_OK) log_e("esp_ble_gap_set_scan_params failed: %d", rc);
-  return rc == ESP_OK;
+  if (rc != ESP_OK) {
+    log_e("esp_ble_gap_set_scan_params failed: %d", rc);
+    snprintf(g_ble_why, sizeof(g_ble_why), "scan %d", rc);
+    return false;
+  }
+  for (int i = 0; i < 200 && g_scan_status == kScanPending; i++) delay(10);
+  if (!g_ble_ready) snprintf(g_ble_why, sizeof(g_ble_why), "scan status %d", g_scan_status.load());
+  return g_ble_ready;
 }
 #endif
 
@@ -208,17 +255,61 @@ bool startWifi() {
 
 }  // namespace
 
-bool begin() {
-  g_queue = xQueueCreate(128, sizeof(Frame));
-  bool wifi_ok = startWifi();
-  bool ble_ok = startBle();
-  return wifi_ok && ble_ok;
+// Starting the radios draws a burst of current. On a weak supply (some phone
+// chargers, power banks, long cables) the first try can fail, so each half
+// gets a few tries, and whichever half started keeps running.
+bool begin(int tries) {
+  if (!g_queue) g_queue = xQueueCreate(128, sizeof(Frame));
+  if (!g_queue) return false;
+  for (int attempt = 0; attempt < tries && !(g_wifi_ready && g_ble_ready); attempt++) {
+    if (attempt) delay(400 * attempt);
+    // Bluetooth first: its stack needs larger blocks of memory than WiFi.
+    if (!g_ble_ready) {
+      if (!startBle()) log_w("Bluetooth scan start failed (try %d)", attempt + 1);
+    }
+    if (!g_wifi_ready) {
+      g_wifi_ready = startWifi();
+      if (!g_wifi_ready) {
+        log_w("WiFi capture start failed (try %d)", attempt + 1);
+        WiFi.mode(WIFI_OFF);
+      }
+    }
+  }
+  return g_wifi_ready && g_ble_ready;
 }
 
+const char* failedPart() {
+  if (!g_wifi_ready && !g_ble_ready) return "WiFi + Bluetooth";
+  if (!g_wifi_ready) return "WiFi";
+  if (!g_ble_ready) return "Bluetooth";
+  return "";
+}
+
+const char* failDetail() {
+  static char buf[48];
+  if (g_wifi_ready && g_ble_ready) return "";
+#if !CONFIG_BT_NIMBLE_ENABLED
+  const char* why = g_ble_ready ? "" : g_ble_why;
+#else
+  const char* why = "";
+#endif
+  snprintf(buf, sizeof(buf), "%s%sfree %uk, block %uk", why, why[0] ? ", " : "",
+           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
+           (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
+  return buf;
+}
+
+void stopBle() {
+  g_ble_ready = false;
+  BLEDevice::deinit(false);  // false: keep the option to start it again
+}
+
+bool wifiReady() { return g_wifi_ready; }
+bool bleReady() { return g_ble_ready; }
 bool receive(Frame& f) { return g_queue && xQueueReceive(g_queue, &f, 0) == pdTRUE; }
 
 void tick(uint32_t now_ms) {
-  if (!g_hopping || g_wifi_paused || now_ms - g_last_hop < kDwellMs) return;
+  if (!g_wifi_ready || !g_hopping || g_wifi_paused || now_ms - g_last_hop < kDwellMs) return;
   g_last_hop = now_ms;
   g_hop_idx = (g_hop_idx + 1) % sizeof(kHopSeq);
   g_channel = kHopSeq[g_hop_idx];
@@ -252,8 +343,8 @@ void resumeWifi() {
 #endif
   esp_wifi_set_promiscuous_filter(&kMgmtFilter);
   esp_wifi_set_promiscuous_rx_cb(&onWifiPacket);
-  esp_wifi_set_promiscuous(true);
-  esp_wifi_set_channel(g_channel, WIFI_SECOND_CHAN_NONE);
+  g_wifi_ready = esp_wifi_set_promiscuous(true) == ESP_OK;
+  if (g_wifi_ready) esp_wifi_set_channel(g_channel, WIFI_SECOND_CHAN_NONE);
 }
 
 const char* transportName(uint8_t t) {

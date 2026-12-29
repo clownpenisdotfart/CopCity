@@ -44,10 +44,13 @@ uint8_t g_fail_streak = 0;
 bool g_checked_in = false;  // tried at least once since power-on
 int g_last_net = 0;          // the network that worked last is tried first
 std::atomic<uint8_t> g_reason{0};
+uint8_t g_last_reason = 0;       // WiFi reason code of the latest failed join
+char g_last_problem[32] = "";    // the latest failed check-in, for the server log
+constexpr uint32_t kJoinMs = 20 * 1000;
 constexpr uint32_t kFirstCheckInMs = 15 * 1000;
 // Offline this long with settings in place: start over with a fresh radio.
-constexpr uint32_t kRestartMs = 45 * 60 * 1000;
-constexpr uint32_t kMaxBackoffMs = 10 * 60 * 1000;
+constexpr uint32_t kRestartMs = 30 * 60 * 1000;
+constexpr uint32_t kMaxBackoffMs = 5 * 60 * 1000;
 constexpr uint32_t kHeartbeatMs = 5 * 60 * 1000;  // check in even when quiet
 
 void appendNum(String& s, double v, int decimals) {
@@ -67,23 +70,9 @@ void appendJsonString(String& s, const char* v) {
   s += '"';
 }
 
-// Why the board last started, so an outage can be explained afterwards.
-const char* resetReason() {
-  switch (esp_reset_reason()) {
-    case ESP_RST_POWERON: return "power";
-    case ESP_RST_BROWNOUT: return "low-power";
-    case ESP_RST_SW: return "self";
-    case ESP_RST_PANIC: return "crash";
-    case ESP_RST_INT_WDT:
-    case ESP_RST_TASK_WDT:
-    case ESP_RST_WDT: return "watchdog";
-    default: return "other";
-  }
-}
-
 String buildBody(size_t n, uint32_t now_ms) {
   String s;
-  s.reserve(192 + n * 170);
+  s.reserve(256 + n * 170);
   s += "{\"uptime_ms\":";
   s += now_ms;
   s += ",\"reset\":\"";
@@ -94,6 +83,8 @@ String buildBody(size_t n, uint32_t now_ms) {
   s += ESP.getMaxAllocHeap();
   s += ",\"failed\":";
   s += g_failed;
+  s += ",\"problem\":";
+  appendJsonString(s, g_last_problem);
   s += ",\"tracks\":[";
   for (size_t i = 0; i < n; i++) {
     const Det& d = g_buf[(g_head + i) % kCap];
@@ -128,6 +119,29 @@ String buildBody(size_t n, uint32_t now_ms) {
   return s;
 }
 
+// The WiFi library tries once and gives up (it only retries on the very first
+// connection after power-on), and one try often fails on a busy or weak
+// network. So keep trying each network for a while.
+bool joinNetwork(const settings::Network& net) {
+  const char* password = net.password[0] ? net.password : nullptr;
+  WiFi.disconnect(false, false, 1000);
+  delay(100);  // let a late "disconnected" event from before pass
+  g_reason = 0;
+  WiFi.begin(net.ssid, password);
+  const uint32_t start = millis();
+  while (millis() - start < kJoinMs) {
+    if (WiFi.status() == WL_CONNECTED) return true;
+    const uint8_t reason = g_reason.exchange(0);
+    if (reason != 0) {
+      g_last_reason = reason;
+      delay(500);
+      WiFi.begin(net.ssid, password);
+    }
+    delay(50);
+  }
+  return WiFi.status() == WL_CONNECTED;
+}
+
 // Joins the first network that answers. Returns "ok" or why the last one failed.
 const char* connect() {
   static bool hooked = false;
@@ -140,24 +154,18 @@ const char* connect() {
   const int n = settings::networkCount();
   for (int i = 0; i < n; i++) {
     const int idx = (g_last_net + i) % n;
-    const settings::Network& net = settings::network(idx);
-    g_reason = 0;
-    WiFi.begin(net.ssid, net.password[0] ? net.password : nullptr);
-    const uint32_t start = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - start < 12000) delay(100);
-    if (WiFi.status() == WL_CONNECTED) {
+    g_last_reason = 0;
+    if (joinNetwork(settings::network(idx))) {
       g_last_net = idx;
       return "ok";
     }
-    switch (g_reason.load()) {
+    switch (g_last_reason) {
       case WIFI_REASON_NO_AP_FOUND: result = "notfound"; break;
       case WIFI_REASON_AUTH_FAIL:
       case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
       case WIFI_REASON_HANDSHAKE_TIMEOUT: result = "password"; break;
       default: result = "failed"; break;
     }
-    WiFi.disconnect(false, false);
-    delay(100);
   }
   return result;
 }
@@ -179,6 +187,19 @@ int post(const String& body) {
 }
 
 }  // namespace
+
+const char* resetReason() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power";
+    case ESP_RST_BROWNOUT: return "low-power";
+    case ESP_RST_SW: return "self";
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "watchdog";
+    default: return "other";
+  }
+}
 
 bool enabled() { return settings::configured(); }
 
@@ -233,9 +254,13 @@ CheckIn checkIn(uint32_t now_ms) {
     g_sent += n;
     g_fail_streak = 0;
     g_last_ok = millis();
+    g_last_problem[0] = '\0';
   } else {
     g_failed++;
     if (g_fail_streak < 10) g_fail_streak++;
+    snprintf(g_last_problem, sizeof(g_last_problem), "wifi-%s-%u-http-%d", r.wifi, g_last_reason, r.http);
+    Serial.printf("check-in failed: %s\n", g_last_problem);
+    if (g_fail_streak >= 2) rx::restartWifi();
   }
   return r;
 }

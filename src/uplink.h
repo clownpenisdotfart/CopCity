@@ -34,6 +34,9 @@ void queue(const Drone& d, uint32_t now_ms);
 // does; returns true if an upload was attempted.
 bool tick(uint32_t now_ms);
 
+// Why the board last started, so an outage can be explained afterwards.
+const char* resetReason();
+
 uint32_t sent();
 uint32_t failed();
 size_t pending();

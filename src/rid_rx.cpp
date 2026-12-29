@@ -145,15 +145,12 @@ int onBleEvent(struct ble_gap_event* event, void*) {
   return 0;
 }
 
-// While the node uploads, Bluetooth listens part of the time so that joining
-// WiFi isn't starved of the shared radio. Otherwise it listens all the time.
-bool scanBle(bool sharing) {
-  ble_gap_disc_cancel();
+bool scanBle() {
   ble_gap_disc_params params = {};
   params.passive = 1;            // no scan requests: receive only
   params.filter_duplicates = 0;  // Remote ID updates arrive as repeats
   params.itvl = 0x60;            // 60 ms
-  params.window = sharing ? 0x20 : 0x60;
+  params.window = 0x60;          // 100% duty (shared with WiFi via coex)
   uint8_t own_addr_type = BLE_OWN_ADDR_PUBLIC;
   int rc = ble_gap_disc(own_addr_type, BLE_HS_FOREVER, &params, onBleEvent, nullptr);
   if (rc != 0) log_e("ble_gap_disc failed: %d", rc);
@@ -162,7 +159,7 @@ bool scanBle(bool sharing) {
 
 bool startBle() {
   BLEDevice::init("");  // host only; we never advertise or connect
-  return scanBle(false);
+  return scanBle();
 }
 #else
 // Classic ESP32 builds (e.g. the CYD): Bluedroid host.
@@ -241,19 +238,25 @@ void pauseWifi() {
   g_wifi_paused = true;
   esp_wifi_set_promiscuous(false);
 #if CONFIG_BT_NIMBLE_ENABLED
-  scanBle(true);
+  ble_gap_disc_cancel();  // joining WiFi needs the shared radio to itself
 #endif
 }
 
 void resumeWifi() {
   g_wifi_paused = false;
 #if CONFIG_BT_NIMBLE_ENABLED
-  scanBle(false);
+  scanBle();
 #endif
   esp_wifi_set_promiscuous_filter(&kMgmtFilter);
   esp_wifi_set_promiscuous_rx_cb(&onWifiPacket);
   esp_wifi_set_promiscuous(true);
   esp_wifi_set_channel(g_channel, WIFI_SECOND_CHAN_NONE);
+}
+
+void restartWifi() {
+  WiFi.mode(WIFI_OFF);
+  delay(100);
+  if (!startWifi()) log_e("WiFi restart failed");
 }
 
 const char* transportName(uint8_t t) {

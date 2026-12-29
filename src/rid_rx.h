@@ -32,9 +32,13 @@ bool hopping();
 uint8_t channel();
 
 // Temporarily stops WiFi capture so the radio can join a network (used by
-// fixed nodes to upload). BLE scanning keeps running.
+// fixed nodes to upload). BLE scanning stops
+// too on NimBLE boards (ESP32-S3), so that it can't get in the way.
 void pauseWifi();
 void resumeWifi();
+
+// Turns the WiFi radio off and on again and goes back to listening.
+void restartWifi();
 
 uint32_t droppedFrames();
 const char* transportName(uint8_t t);

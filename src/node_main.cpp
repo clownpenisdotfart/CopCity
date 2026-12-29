@@ -31,7 +31,7 @@ uint32_t g_last_status = 0;
 uint32_t g_last_heard = 0;
 
 // Restarts the board if the main loop stops. An upload can hold it up for
-// about a minute and a half at worst (four networks, then a dead server).
+// about two minutes at worst (four networks, then a dead server).
 constexpr uint32_t kStuckMs = 5 * 60 * 1000;
 std::atomic<uint32_t> g_loop_ms{0};
 
@@ -91,6 +91,9 @@ void showStatus(uint32_t now) {
 
 }  // namespace
 
+// HTTPS uploads run on the main task; the default 8 KB leaves little to spare.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 void setup() {
 #ifdef NODE_BOARD_CYD
   // CYD: keep the screen backlight and the active-low RGB LED off.
@@ -108,7 +111,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   settings::begin();
-  Serial.println("drone-log node: receive-only Remote ID logger");
+  Serial.printf("drone-log node: receive-only Remote ID logger, last start: %s\n", uplink::resetReason());
   Serial.printf("SD: %s\n", sdlog::begin() ? sdlog::fileName() : "not found");
   const bool radio_ok = rx::begin();
   Serial.printf("radio: %s\n", radio_ok ? "ok" : "FAILED");
@@ -136,7 +139,8 @@ void loop() {
   uplink::tick(now);
   showStatus(now);
   if (now - g_last_status >= kStatusMs) {
-    Serial.printf("ch%u aircraft:%d rows:%lu sent:%lu pending:%u failed:%lu dropped:%lu\n", rx::channel(),
+    Serial.printf("up:%lus heap:%lu ch%u aircraft:%d rows:%lu sent:%lu pending:%u failed:%lu dropped:%lu\n",
+                  (unsigned long)(now / 1000), (unsigned long)ESP.getFreeHeap(), rx::channel(),
                   g_table.count(), (unsigned long)sdlog::rows(), (unsigned long)uplink::sent(),
                   (unsigned)uplink::pending(), (unsigned long)uplink::failed(), (unsigned long)rx::droppedFrames());
     g_last_status = now;

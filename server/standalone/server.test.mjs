@@ -8,7 +8,7 @@ import { createApp } from './server.mjs';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'dronelog-'));
 const dbFile = path.join(dir, 'test.db');
-const opts = { dbFile, env: { NODE_TOKENS: '{"testtoken":"test-node"}', RETENTION_DAYS: '365', ALLOWED_ORIGIN: 'https://copcity.net' } };
+const opts = { dbFile, cartoKey: 'a"b', env: { NODE_TOKENS: '{"testtoken":"test-node"}', RETENTION_DAYS: '365', ALLOWED_ORIGIN: 'https://copcity.net' } };
 let app, base;
 
 async function start() {
@@ -62,7 +62,9 @@ test('serves the website and points the map at this server', async () => {
   const page = await fetch(base + '/');
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type'), /text\/html/);
-  assert.match(await (await fetch(base + '/config.js')).text(), /DRONELOG_API = ''/);
+  const config = await (await fetch(base + '/config.js')).text();
+  assert.match(config, /DRONELOG_API = ''/);
+  assert.match(config, /DRONELOG_CARTO_KEY = "a\\"b";/);
   assert.equal((await fetch(base + '/logs.html')).status, 200);
   assert.equal((await fetch(base + '/vendor/leaflet/leaflet.js')).status, 200);
   assert.equal((await fetch(base + '/missing.html')).status, 404);

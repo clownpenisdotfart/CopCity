@@ -9,6 +9,7 @@ services:
     environment:
       NODE_TOKENS: ${NODE_TOKENS:-{}}
       RETENTION_DAYS: ${RETENTION_DAYS:-365}
+      CARTO_KEY: ${CARTO_KEY:-}
     volumes:
       - data:/data
     ports:

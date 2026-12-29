@@ -109,6 +109,14 @@ Run the same `up` command from step 3 again to apply it. The station gets the
 same token as `NODE_TOKEN` in `include/node_config.h`. Its name can be read by
 anyone through the API, so name stations by area, not by who hosts them.
 
+## Map background
+
+The maps use OpenStreetMap unless `CARTO_KEY` is set in `.env`, which switches
+them to CARTO's plainer dark map. Keys are free for non-commercial use at
+https://carto.com/basemaps/apikey. Visitors' browsers can see the key, so
+restrict it to your domain names in the CARTO dashboard. Run the `up` command
+again after changing it.
+
 ## Later
 
 - **Update:** `git pull`, then the same `up` command from step 3.

@@ -6,6 +6,8 @@
 <title>Drone Log Files</title>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <script src="vendor/leaflet/leaflet.js"></script>
+<script src="config.js"></script>
+<script src="basemap.js"></script>
 <style>
   :root {
     color-scheme: dark;
@@ -56,6 +58,8 @@
   input[type=checkbox] { accent-color: var(--green); }
   #summaryText { color: var(--green); font-family: ui-monospace, Menlo, Consolas, monospace; }
   #map { background: #0b0d0f; }
+  .darkTiles { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5); }
+  .leaflet-container .leaflet-control-attribution a { color: var(--teal); }
   .leaflet-bar a { background: var(--panel); color: var(--orange); border-color: var(--line); }
   .leaflet-bar a:hover { background: var(--sel); color: var(--teal); }
   .leaflet-container .leaflet-control-attribution { background: rgba(18, 22, 26, .8); color: var(--muted); }
@@ -102,10 +106,7 @@
 const COLORS = ['#ff8a1f', '#3dff8f', '#19e6d4', '#ff4fd8', '#ffe14d', '#4da6ff', '#b6ff3d', '#ff6b6b', '#a78bff', '#ffb36b'];
 
 const map = L.map('map', { preferCanvas: true }).setView([39.5, -98.35], 4);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-  maxZoom: 20, subdomains: 'abcd',
-  attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
-}).addTo(map);
+addBasemap(map);
 const layer = L.layerGroup().addTo(map);
 
 let rows = [];          // every parsed row, across files

@@ -1,0 +1,5 @@
+# SITES comes from .env, e.g. "copcity.net, api.copcity.net".
+{$SITES} {
+	encode gzip
+	reverse_proxy app:8787
+}

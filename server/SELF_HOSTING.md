@@ -7,7 +7,8 @@ Only aircraft positions are accepted, stored and served. Operator (pilot)
 location never reaches the server.
 
 You need a Linux server you can log in to as an administrator, with
-[Docker and its Compose plugin](https://docs.docker.com/engine/install/).
+[Docker and its Compose plugin](https://docs.docker.com/engine/install/). On
+Ubuntu 24.04: `sudo apt install docker.io docker-compose-v2 docker-buildx git`.
 
 ## 1. DNS
 
@@ -63,7 +64,8 @@ outside:
 sudo docker compose up -d --build
 ```
 
-Then add a site to the existing web server. For nginx:
+Then add a site to the existing web server. Leave out `api.copcity.net` below
+until its DNS record exists. For nginx, in `/etc/nginx/conf.d/copcity.conf`:
 
 ```
 server {

@@ -59,6 +59,8 @@
   input[type=checkbox] { accent-color: var(--green); }
   .about { font-size: 12px; color: var(--muted); }
   .about p { margin: 0 0 8px; }
+  .darkTiles { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5); }
+  .leaflet-container .leaflet-control-attribution a { color: var(--teal); }
   .leaflet-bar a { background: var(--panel); color: var(--orange); border-color: var(--line); }
   .leaflet-bar a:hover { background: var(--sel); color: var(--teal); }
   .leaflet-container .leaflet-control-attribution { background: rgba(18, 22, 26, .8); color: var(--muted); }
@@ -118,8 +120,10 @@ const STALE_MS = 2 * 60 * 1000;   // fade aircraft not heard for this long
 const NODE_ONLINE_MS = 10 * 60 * 1000;
 
 const map = L.map('map', { preferCanvas: true }).setView([39.5, -98.35], 4);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-  maxZoom: 20, subdomains: 'abcd', attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+// OpenStreetMap's own tiles: no key, light use allowed with this credit.
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxNativeZoom: 19, maxZoom: 20, className: 'darkTiles',
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 }).addTo(map);
 const trackLayer = L.layerGroup().addTo(map);
 const hotLayer = L.layerGroup();

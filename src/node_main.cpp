@@ -3,6 +3,9 @@
 // to the collector behind the copcity.net live map. No screen or keyboard.
 
 #include <Arduino.h>
+#include <esp_timer.h>
+
+#include <atomic>
 
 #include "drones.h"
 #include "odid.h"
@@ -26,6 +29,22 @@ uint32_t g_last_flush = 0;
 uint32_t g_last_sd_try = 0;
 uint32_t g_last_status = 0;
 uint32_t g_last_heard = 0;
+
+// Restarts the board if the main loop stops. An upload can hold it up for
+// about a minute and a half at worst (four networks, then a dead server).
+constexpr uint32_t kStuckMs = 5 * 60 * 1000;
+std::atomic<uint32_t> g_loop_ms{0};
+
+void startStuckCheck() {
+  g_loop_ms = millis();
+  esp_timer_create_args_t args = {};
+  args.callback = [](void*) {
+    if ((uint32_t)millis() - g_loop_ms.load() >= kStuckMs) esp_restart();
+  };
+  args.name = "stuck";
+  esp_timer_handle_t timer = nullptr;
+  if (esp_timer_create(&args, &timer) == ESP_OK) esp_timer_start_periodic(timer, 10 * 1000000ULL);
+}
 
 void processFrames(uint32_t now) {
   rx::Frame f;
@@ -85,6 +104,7 @@ void setup() {
   Serial.setRxBufferSize(1024);
   Serial.setTxTimeoutMs(0);  // never wait for a computer that isn't reading
 #endif
+  startStuckCheck();
   Serial.begin(115200);
   delay(200);
   settings::begin();
@@ -98,6 +118,7 @@ void setup() {
 
 void loop() {
   const uint32_t now = millis();
+  g_loop_ms = now;
   rx::tick(now);
   processFrames(now);
   logDetections(now);

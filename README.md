@@ -79,6 +79,11 @@ a setup script. On the computer the boards plug into, unzip that and run
 the station code (from `server/add_stations.py`), and checks that the server
 accepts it. Either USB-C socket works.
 
+A station that can't check in keeps retrying at least every 10 minutes, and
+restarts itself after 45 minutes offline or if it gets stuck. Each check-in
+says how long it has been up and why it last started; see them on the server
+with `docker compose logs app`.
+
 Status light, on boards where it is connected: blue = needs setup, yellow =
 starting, green blink = last check-in worked, red = it failed, white flash =
 a drone was just heard.

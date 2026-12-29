@@ -9,6 +9,7 @@
 #include <atomic>
 
 #include "rid_rx.h"
+#include "sdlog.h"
 #include "settings.h"
 
 #if __has_include("node_config.h")
@@ -38,11 +39,14 @@ size_t g_count = 0;
 uint32_t g_last_upload = 0;
 uint32_t g_sent = 0;
 uint32_t g_failed = 0;
+uint32_t g_last_ok = 0;  // last successful check-in, or power-on
 uint8_t g_fail_streak = 0;
 bool g_checked_in = false;  // tried at least once since power-on
 int g_last_net = 0;          // the network that worked last is tried first
 std::atomic<uint8_t> g_reason{0};
 constexpr uint32_t kFirstCheckInMs = 15 * 1000;
+// Offline this long with settings in place: start over with a fresh radio.
+constexpr uint32_t kRestartMs = 45 * 60 * 1000;
 constexpr uint32_t kMaxBackoffMs = 10 * 60 * 1000;
 constexpr uint32_t kHeartbeatMs = 5 * 60 * 1000;  // check in even when quiet
 
@@ -63,11 +67,33 @@ void appendJsonString(String& s, const char* v) {
   s += '"';
 }
 
+// Why the board last started, so an outage can be explained afterwards.
+const char* resetReason() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power";
+    case ESP_RST_BROWNOUT: return "low-power";
+    case ESP_RST_SW: return "self";
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "watchdog";
+    default: return "other";
+  }
+}
+
 String buildBody(size_t n, uint32_t now_ms) {
   String s;
-  s.reserve(96 + n * 170);
+  s.reserve(192 + n * 170);
   s += "{\"uptime_ms\":";
   s += now_ms;
+  s += ",\"reset\":\"";
+  s += resetReason();
+  s += "\",\"heap\":";
+  s += ESP.getFreeHeap();
+  s += ",\"heap_block\":";
+  s += ESP.getMaxAllocHeap();
+  s += ",\"failed\":";
+  s += g_failed;
   s += ",\"tracks\":[";
   for (size_t i = 0; i < n; i++) {
     const Det& d = g_buf[(g_head + i) % kCap];
@@ -140,6 +166,7 @@ const char* connect() {
 int post(const String& body) {
   NetworkClientSecure client;
   client.useBuiltinCACertBundle();
+  client.setHandshakeTimeout(20);  // seconds; the default is two minutes
   HTTPClient http;
   http.setTimeout(8000);
   if (!http.begin(client, NODE_INGEST_URL)) return -1;
@@ -205,6 +232,7 @@ CheckIn checkIn(uint32_t now_ms) {
     g_count -= n;
     g_sent += n;
     g_fail_streak = 0;
+    g_last_ok = millis();
   } else {
     g_failed++;
     if (g_fail_streak < 10) g_fail_streak++;
@@ -223,6 +251,11 @@ bool tick(uint32_t now_ms) {
   }
   if (now_ms - g_last_upload < wait) return false;
   checkIn(now_ms);
+  if (g_fail_streak > 0 && millis() - g_last_ok >= kRestartMs) {
+    Serial.println("offline too long, restarting");
+    sdlog::flush();
+    ESP.restart();
+  }
   return true;
 }
 

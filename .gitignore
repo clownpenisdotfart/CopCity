@@ -11,6 +11,7 @@ __pycache__/
 
 # Self-hosting settings and data
 server/.env
+server/.env.bak
 *.db
 *.db-shm
 *.db-wal

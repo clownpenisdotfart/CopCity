@@ -70,9 +70,18 @@ core 3.x) and fetches every library from GitHub.
 MOSI 11, CS 10). There's no screen; status is printed on the serial port.
 Parts are roughly $10–15 per node.
 
-```
-pio run -e node -t upload
-```
+The card is optional; without one, a station only reports to the live map.
+
+Stations are set up over USB, so the firmware holds no passwords.
+`tools/station_setup/package.sh drone-station.zip` builds it and packs it with
+a setup script. On the computer the boards plug into, unzip that and run
+`bash drone-station/setup.sh`: for each board it flashes, asks for the WiFi and
+the station code (from `server/add_stations.py`), and checks that the server
+accepts it. Either USB-C socket works.
+
+Status light, on boards where it is connected: blue = needs setup, yellow =
+starting, green blink = last check-in worked, red = it failed, white flash =
+a drone was just heard.
 
 `env:cyd` builds the same node for an ESP32-2432S028 "Cheap Yellow Display"
 (the single-USB and dual-USB versions both work). It uses the board's built-in
@@ -133,7 +142,8 @@ case number, date and start time instead, so a reload doesn't show up as
 thousands of removals. Scheduled workflows only run from the default branch,
 so this starts once it is merged into `main`.
 
-The node always logs to SD in the same CSV format. To feed the live map, copy
+The node always logs to SD in the same CSV format. To feed the live map from
+a CYD, or to build the settings into any node, copy
 `include/node_config.example.h` to `include/node_config.h` and fill in the
 WiFi network and node token. Once a minute the node pauses WiFi capture for a
 few seconds (Bluetooth keeps listening), joins the network, uploads the

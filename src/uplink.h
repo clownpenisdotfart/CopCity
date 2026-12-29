@@ -14,7 +14,18 @@
 
 namespace uplink {
 
+struct CheckIn {
+  const char* wifi;  // "ok", "none", "notfound", "password" or "failed"
+  int http;          // HTTP status, 0 if not tried, negative if unreachable
+};
+
+enum class State : uint8_t { kNotSetUp, kStarting, kOk, kFailing };
+
 bool enabled();
+State state();
+
+// Joins WiFi and uploads right away, even with nothing heard. Blocks.
+CheckIn checkIn(uint32_t now_ms);
 
 // Buffers one aircraft position for the next upload.
 void queue(const Drone& d, uint32_t now_ms);

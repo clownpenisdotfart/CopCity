@@ -99,14 +99,18 @@ causes are DNS that hasn't updated yet or a closed port 80 or 443.
 
 ## 5. Add a station
 
-Make a token with `openssl rand -hex 24` and put it in `.env`:
+In `server/`, `sudo python3 add_stations.py 5` creates codes for station-1 to
+station-5, restarts the app and prints them. Give one to each board with
+`tools/station_setup` (see the main README). Running it again prints the same
+codes.
+
+To choose your own names, make a token with `openssl rand -hex 24` and put it in `.env`:
 
 ```
 NODE_TOKENS='{"THE_TOKEN":"eastside"}'
 ```
 
-Run the same `up` command from step 3 again to apply it. The station gets the
-same token as `NODE_TOKEN` in `include/node_config.h`. Its name can be read by
+Run the same `up` command from step 3 again to apply it. A station's name can be read by
 anyone through the API, so name stations by area, not by who hosts them.
 
 ## Map background

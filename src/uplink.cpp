@@ -6,7 +6,10 @@
 #include <WiFi.h>
 #include <string.h>
 
+#include <atomic>
+
 #include "rid_rx.h"
+#include "settings.h"
 
 #if __has_include("node_config.h")
 #include "node_config.h"
@@ -35,6 +38,12 @@ size_t g_count = 0;
 uint32_t g_last_upload = 0;
 uint32_t g_sent = 0;
 uint32_t g_failed = 0;
+uint8_t g_fail_streak = 0;
+bool g_checked_in = false;  // tried at least once since power-on
+int g_last_net = 0;          // the network that worked last is tried first
+std::atomic<uint8_t> g_reason{0};
+constexpr uint32_t kFirstCheckInMs = 15 * 1000;
+constexpr uint32_t kMaxBackoffMs = 10 * 60 * 1000;
 constexpr uint32_t kHeartbeatMs = 5 * 60 * 1000;  // check in even when quiet
 
 void appendNum(String& s, double v, int decimals) {
@@ -93,30 +102,58 @@ String buildBody(size_t n, uint32_t now_ms) {
   return s;
 }
 
-bool connect() {
-  WiFi.begin(NODE_WIFI_SSID, NODE_WIFI_PASSWORD);
-  const uint32_t start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) delay(100);
-  return WiFi.status() == WL_CONNECTED;
+// Joins the first network that answers. Returns "ok" or why the last one failed.
+const char* connect() {
+  static bool hooked = false;
+  if (!hooked) {
+    hooked = true;
+    WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) { g_reason = info.wifi_sta_disconnected.reason; },
+                 ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  }
+  const char* result = "none";
+  const int n = settings::networkCount();
+  for (int i = 0; i < n; i++) {
+    const int idx = (g_last_net + i) % n;
+    const settings::Network& net = settings::network(idx);
+    g_reason = 0;
+    WiFi.begin(net.ssid, net.password[0] ? net.password : nullptr);
+    const uint32_t start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 12000) delay(100);
+    if (WiFi.status() == WL_CONNECTED) {
+      g_last_net = idx;
+      return "ok";
+    }
+    switch (g_reason.load()) {
+      case WIFI_REASON_NO_AP_FOUND: result = "notfound"; break;
+      case WIFI_REASON_AUTH_FAIL:
+      case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+      case WIFI_REASON_HANDSHAKE_TIMEOUT: result = "password"; break;
+      default: result = "failed"; break;
+    }
+    WiFi.disconnect(false, false);
+    delay(100);
+  }
+  return result;
 }
 
-bool post(const String& body) {
+// Returns the HTTP status, or a negative number if the server wasn't reached.
+int post(const String& body) {
   NetworkClientSecure client;
   client.useBuiltinCACertBundle();
   HTTPClient http;
   http.setTimeout(8000);
-  if (!http.begin(client, NODE_INGEST_URL)) return false;
+  if (!http.begin(client, NODE_INGEST_URL)) return -1;
   http.addHeader("Content-Type", "application/json");
-  http.addHeader("Authorization", String("Bearer ") + NODE_TOKEN);
+  http.addHeader("Authorization", String("Bearer ") + settings::token());
   const int code = http.POST(body);
   http.end();
   if (code < 200 || code >= 300) log_w("upload failed: HTTP %d", code);
-  return code >= 200 && code < 300;
+  return code;
 }
 
 }  // namespace
 
-bool enabled() { return NODE_WIFI_SSID[0] != '\0' && NODE_TOKEN[0] != '\0'; }
+bool enabled() { return settings::configured(); }
 
 void queue(const Drone& src, uint32_t now_ms) {
   const odid::State& s = src.s;
@@ -147,30 +184,52 @@ void queue(const Drone& src, uint32_t now_ms) {
   d.dir = s.direction;
 }
 
-bool tick(uint32_t now_ms) {
-  if (!enabled()) return false;
-  const uint32_t since = now_ms - g_last_upload;
-  const bool due = g_count > 0 ? since >= NODE_UPLOAD_INTERVAL_S * 1000UL : since >= kHeartbeatMs;
-  if (!due) return false;
+CheckIn checkIn(uint32_t now_ms) {
+  CheckIn r = {"none", 0};
+  if (!enabled()) return r;
   g_last_upload = now_ms;
+  g_checked_in = true;
 
   const size_t n = g_count;
   const String body = buildBody(n, now_ms);
 
   rx::pauseWifi();
-  const bool ok = connect() && post(body);
+  r.wifi = connect();
+  if (!strcmp(r.wifi, "ok")) r.http = post(body);
   WiFi.disconnect(false, false);
   rx::resumeWifi();
 
-  if (ok) {
+  if (r.http >= 200 && r.http < 300) {
     // Drop what we sent; anything queued meanwhile stays.
     g_head = (g_head + n) % kCap;
     g_count -= n;
     g_sent += n;
+    g_fail_streak = 0;
   } else {
     g_failed++;
+    if (g_fail_streak < 10) g_fail_streak++;
   }
+  return r;
+}
+
+bool tick(uint32_t now_ms) {
+  if (!enabled()) return false;
+  uint32_t wait = g_count > 0 ? NODE_UPLOAD_INTERVAL_S * 1000UL : kHeartbeatMs;
+  if (!g_checked_in) {
+    wait = kFirstCheckInMs;
+  } else if (g_fail_streak > 0) {
+    // Every try interrupts listening, so try less often while it keeps failing.
+    wait = min((uint32_t)(NODE_UPLOAD_INTERVAL_S * 1000UL) << (g_fail_streak - 1), kMaxBackoffMs);
+  }
+  if (now_ms - g_last_upload < wait) return false;
+  checkIn(now_ms);
   return true;
+}
+
+State state() {
+  if (!enabled()) return State::kNotSetUp;
+  if (!g_checked_in) return State::kStarting;
+  return g_fail_streak ? State::kFailing : State::kOk;
 }
 
 uint32_t sent() { return g_sent; }

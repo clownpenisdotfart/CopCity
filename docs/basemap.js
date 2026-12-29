@@ -1,3 +1,7 @@
+// Where the maps open until there is something to show: south-west and
+// north-east corners of the city of Bend.
+window.HOME_VIEW = [[44.01, -121.365], [44.10, -121.265]];
+
 // Adds the street map background. CARTO's Dark Matter needs a key, which the
 // server supplies through config.js; without one, use OpenStreetMap, darkened.
 window.addBasemap = map => {

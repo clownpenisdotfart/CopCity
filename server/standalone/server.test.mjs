@@ -8,7 +8,7 @@ import { createApp } from './server.mjs';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'dronelog-'));
 const dbFile = path.join(dir, 'test.db');
-const opts = { dbFile, cartoKey: 'a"b', env: { NODE_TOKENS: '{"testtoken":"test-node"}', RETENTION_DAYS: '365', ALLOWED_ORIGIN: 'https://copcity.net' } };
+const opts = { dbFile, cartoKey: 'a"b', matomoUrl: 'https://stats.example/', matomoSiteId: '3', env: { NODE_TOKENS: '{"testtoken":"test-node"}', RETENTION_DAYS: '365', ALLOWED_ORIGIN: 'https://copcity.net' } };
 let app, base;
 
 async function start() {
@@ -63,8 +63,9 @@ test('serves the website and points the map at this server', async () => {
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type'), /text\/html/);
   const config = await (await fetch(base + '/config.js')).text();
-  assert.match(config, /DRONELOG_API = ''/);
+  assert.match(config, /DRONELOG_API = ""/);
   assert.match(config, /DRONELOG_CARTO_KEY = "a\\"b";/);
+  assert.match(config, /MATOMO_URL = "https:\/\/stats\.example\/";\nwindow\.DRONELOG_MATOMO_SITE_ID = "3";/);
   assert.equal((await fetch(base + '/logs.html')).status, 200);
   assert.equal((await fetch(base + '/vendor/leaflet/leaflet.js')).status, 200);
   assert.equal((await fetch(base + '/missing.html')).status, 404);

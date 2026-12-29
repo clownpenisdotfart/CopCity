@@ -121,6 +121,12 @@ https://carto.com/basemaps/apikey. Visitors' browsers can see the key, so
 restrict it to your domain names in the CARTO dashboard. Run the `up` command
 again after changing it.
 
+## Visitor stats
+
+Set `MATOMO_URL` and `MATOMO_SITE_ID` in `.env` to count visits in a Matomo you
+already run, then run the `up` command again. The site sets no cookies, and log
+files opened on the log page still never leave the browser.
+
 ## Later
 
 - **Update:** `git pull`, then the same `up` command from step 3.

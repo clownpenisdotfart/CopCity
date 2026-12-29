@@ -221,6 +221,21 @@ def one_board(nets, used):
         board.close()
 
 
+def watch():
+    """Prints what a board says, across restarts, without changing anything."""
+    print('Watching the board. Press Ctrl-C to stop.')
+    while True:
+        try:
+            with serial.Serial(wait_for_port(), 115200, timeout=1) as s:
+                while True:
+                    text = s.readline().decode('utf-8', 'replace').strip()
+                    if text:
+                        print(time.strftime('%H:%M:%S'), text, flush=True)
+        except (OSError, serial.SerialException):
+            print(time.strftime('%H:%M:%S'), '-- board disconnected or restarted --', flush=True)
+            time.sleep(0.5)
+
+
 def main():
     nets, used, done = None, set(), 0
     while True:
@@ -237,6 +252,6 @@ def main():
 
 if __name__ == '__main__':
     try:
-        main()
+        watch() if sys.argv[1:] == ['watch'] else main()
     except (KeyboardInterrupt, EOFError):
         print('\nStopped.')

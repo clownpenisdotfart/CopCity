@@ -13,5 +13,5 @@
 #define NODE_TOKEN ""
 
 // Seconds between uploads. WiFi capture pauses for a few seconds each time
-// (Bluetooth keeps listening), so shorter is more live but hears a bit less.
+// (on the ESP32-S3, Bluetooth does too), so shorter is more live but hears a bit less.
 #define NODE_UPLOAD_INTERVAL_S 60

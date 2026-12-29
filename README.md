@@ -79,6 +79,12 @@ a setup script. On the computer the boards plug into, unzip that and run
 the station code (from `server/add_stations.py`), and checks that the server
 accepts it. Either USB-C socket works.
 
+A station that can't check in keeps retrying at least every 5 minutes, and
+restarts itself after 30 minutes offline or if it gets stuck. Each check-in
+says how long it has been up and why it last started; see them on the server
+with `docker compose logs app`. To watch a board directly, plug it into a
+computer and run `bash setup.sh watch`, which changes nothing on it.
+
 Status light, on boards where it is connected: blue = needs setup, yellow =
 starting, green blink = last check-in worked, red = it failed, white flash =
 a drone was just heard.
@@ -146,7 +152,7 @@ The node always logs to SD in the same CSV format. To feed the live map from
 a CYD, or to build the settings into any node, copy
 `include/node_config.example.h` to `include/node_config.h` and fill in the
 WiFi network and node token. Once a minute the node pauses WiFi capture for a
-few seconds (Bluetooth keeps listening), joins the network, uploads the
+few seconds (on the ESP32-S3, Bluetooth too), joins the network, uploads the
 aircraft tracks it heard over HTTPS, and disconnects. It never transmits to
 drones, and operator location is never uploaded.
 

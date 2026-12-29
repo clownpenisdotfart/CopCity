@@ -108,6 +108,10 @@ async function ingest(request, env) {
      ON CONFLICT(name) DO UPDATE SET last_seen = excluded.last_seen, uploads = uploads + 1`,
   ).bind(node, now));
   await env.DB.batch(batch);
+  // Lets the server's owner see from the log why a station dropped out.
+  console.log(`${node}: up ${Math.round(uptime / 60000)} min, last start: ${(text(body.reset, 16) || '?').replace(/[^\w-]/g, '?')}, `
+    + `free memory ${finite(body.heap) ?? '?'} (largest ${finite(body.heap_block) ?? '?'}), `
+    + `failed check-ins ${finite(body.failed) ?? '?'} ${(text(body.problem, 32) || '').replace(/[^\w-]/g, '?')}, drone rows ${batch.length - 1}`);
   return json({ ok: true, stored: batch.length - 1 });
 }
 

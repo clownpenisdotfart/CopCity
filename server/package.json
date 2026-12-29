@@ -1,0 +1,10 @@
+{
+  "name": "drone-log-api",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node standalone/server.mjs",
+    "test": "node --test"
+  }
+}

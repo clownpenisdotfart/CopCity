@@ -1,0 +1,35 @@
+# See SELF_HOSTING.md.
+name: drone-log
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_TOKENS: ${NODE_TOKENS:-{}}
+      RETENTION_DAYS: ${RETENTION_DAYS:-365}
+    volumes:
+      - data:/data
+    ports:
+      # Only reachable from the server itself; a web server handles the outside.
+      - "127.0.0.1:${APP_PORT:-8787}:8787"
+
+  # Only started with "--profile web": takes ports 80 and 443 and handles HTTPS.
+  caddy:
+    image: caddy:2
+    profiles: [web]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITES: ${SITES:-copcity.net}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [app]
+
+volumes:
+  data:
+  caddy:

@@ -1,7 +1,12 @@
 # drone-log API
 
-Collector and public API behind the copcity.net live map. It runs on the
-Cloudflare Workers free tier with a D1 (SQLite) database.
+Collector and public API behind the copcity.net live map. The same code runs in
+either place:
+
+- **On your own server**, together with the website: see
+  [SELF_HOSTING.md](SELF_HOSTING.md).
+- **On the Cloudflare Workers free tier** with a D1 (SQLite) database: see
+  "Deploy to Cloudflare" below.
 
 Only aircraft positions are accepted, stored and served. The nodes never
 upload operator (pilot) location; that stays on each device's SD card.
@@ -14,7 +19,7 @@ upload operator (pilot) location; that stays on each device's SD card.
 
 Rows older than `RETENTION_DAYS` (default 365) are deleted daily.
 
-## Deploy
+## Deploy to Cloudflare
 
 You need a free Cloudflare account, with copcity.net added to it if you want
 `api.copcity.net`.
@@ -37,6 +42,8 @@ be revoked without touching the others. The node name appears publicly in
 the receiver count, so name nodes by area, not by who hosts them.
 
 ## Local test
+
+`npm test` checks the self-hosted version. For the Cloudflare one:
 
 ```
 npx wrangler d1 execute drone-log --local --file schema.sql

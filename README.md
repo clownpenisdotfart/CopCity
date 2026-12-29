@@ -142,7 +142,7 @@ drones, and operator location is never uploaded.
 
 ## Website (copcity.net)
 
-`docs/` is the public site, served by GitHub Pages (`docs/CNAME`):
+`docs/` is the public site:
 
 - `index.html`: live map of aircraft heard by the fixed nodes, with receivers
   online, aircraft per day and an optional activity-hotspot layer. It reads
@@ -151,7 +151,10 @@ drones, and operator location is never uploaded.
   the browser and never uploaded, so operator positions in the logs stay
   private.
 
-To publish, set Pages to deploy from the `main` branch, `/docs` folder in the
+To run the site and the API together on your own server, follow
+[server/SELF_HOSTING.md](server/SELF_HOSTING.md).
+
+To publish on GitHub Pages instead, set Pages to deploy from the `main` branch, `/docs` folder in the
 repo settings, and point the domain's DNS at GitHub Pages: apex `A` records
 185.199.108.153, 185.199.109.153, 185.199.110.153 and 185.199.111.153, plus
 a `www` `CNAME` to `clownpenisdotfart.github.io`. Deploying the API is

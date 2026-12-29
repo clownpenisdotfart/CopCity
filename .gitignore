@@ -8,3 +8,9 @@ server/.wrangler/
 server/.dev.vars
 server/node_modules/
 __pycache__/
+
+# Self-hosting settings and data
+server/.env
+*.db
+*.db-shm
+*.db-wal

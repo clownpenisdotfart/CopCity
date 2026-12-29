@@ -1,3 +1,7 @@
+// Where the maps open until there is something to show: south-west and
+// north-east corners of the state.
+window.OREGON = [[41.99, -124.57], [46.29, -116.46]];
+
 // Adds the street map background. CARTO's Dark Matter needs a key, which the
 // server supplies through config.js; without one, use OpenStreetMap, darkened.
 window.addBasemap = map => {

@@ -105,7 +105,7 @@
 <script>
 const COLORS = ['#ff8a1f', '#3dff8f', '#19e6d4', '#ff4fd8', '#ffe14d', '#4da6ff', '#b6ff3d', '#ff6b6b', '#a78bff', '#ffb36b'];
 
-const map = L.map('map', { preferCanvas: true }).setView([39.5, -98.35], 4);
+const map = L.map('map', { preferCanvas: true }).fitBounds(OREGON);
 addBasemap(map);
 const layer = L.layerGroup().addTo(map);
 

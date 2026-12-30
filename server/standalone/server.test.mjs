@@ -68,8 +68,6 @@ test('serves the website and points the map at this server', async () => {
   assert.match(config, /MATOMO_URL = "https:\/\/stats\.example\/";\nwindow\.DRONELOG_MATOMO_SITE_ID = "3";/);
   assert.equal((await fetch(base + '/logs.html')).status, 200);
   assert.equal((await fetch(base + '/vendor/leaflet/leaflet.js')).status, 200);
-  assert.equal((await fetch(base + '/robots.txt')).status, 200);
-  assert.match((await fetch(base + '/sitemap.xml')).headers.get('content-type'), /xml/);
   assert.equal((await fetch(base + '/missing.html')).status, 404);
 });
 

@@ -30,7 +30,8 @@ function readBody(req) {
   });
 }
 
-export function createApp({ dbFile, siteDir = path.join(here, '../../docs'), env = {}, cartoKey = '' }) {
+export function createApp({ dbFile, siteDir = path.join(here, '../../docs'), env = {}, cartoKey = '',
+  matomoUrl = '', matomoSiteId = '' }) {
   const db = openD1(dbFile, readFileSync(path.join(here, '../schema.sql'), 'utf8'));
   const workerEnv = { ...env, DB: db };
   const root = path.resolve(siteDir);
@@ -57,7 +58,8 @@ export function createApp({ dbFile, siteDir = path.join(here, '../../docs'), env
     // The page and the API share an address here, so the map needs no other host.
     if (name === '/config.js') {
       return send(res, 200, TYPES['.js'],
-        `window.DRONELOG_API = '';\nwindow.DRONELOG_CARTO_KEY = ${JSON.stringify(cartoKey)};\n`);
+        Object.entries({ API: '', CARTO_KEY: cartoKey, MATOMO_URL: matomoUrl, MATOMO_SITE_ID: matomoSiteId })
+          .map(([k, v]) => `window.DRONELOG_${k} = ${JSON.stringify(v)};\n`).join(''));
     }
     const type = TYPES[path.extname(name)];
     const file = path.join(root, name);
@@ -108,7 +110,8 @@ export function createApp({ dbFile, siteDir = path.join(here, '../../docs'), env
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { PORT = '8787', HOST = '127.0.0.1', DB_FILE = 'drone-log.db', NODE_TOKENS = '{}', RETENTION_DAYS = '365',
-    ALLOWED_ORIGIN = 'https://copcity.net', CARTO_KEY = '' } = process.env;
+    ALLOWED_ORIGIN = 'https://copcity.net', CARTO_KEY = '',
+    MATOMO_URL = '', MATOMO_SITE_ID = '' } = process.env;
   let tokens;
   try {
     tokens = JSON.parse(NODE_TOKENS || '{}');
@@ -120,7 +123,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error('RETENTION_DAYS must be a number above 0.');
     process.exit(1);
   }
-  const app = createApp({ dbFile: DB_FILE, cartoKey: CARTO_KEY.trim(), env: { NODE_TOKENS: JSON.stringify(tokens), RETENTION_DAYS, ALLOWED_ORIGIN } });
+  if (MATOMO_URL && !/^https:\/\/\S+$/.test(MATOMO_URL.trim())) {
+    console.error('MATOMO_URL must start with https://, or be left empty.');
+    process.exit(1);
+  }
+  const app = createApp({ dbFile: DB_FILE, cartoKey: CARTO_KEY.trim(), matomoUrl: MATOMO_URL.trim(),
+    matomoSiteId: MATOMO_SITE_ID.trim(), env: { NODE_TOKENS: JSON.stringify(tokens), RETENTION_DAYS, ALLOWED_ORIGIN } });
   app.server.listen(Number(PORT), HOST, () =>
     console.log(`drone-log on http://${HOST}:${PORT}, ${Object.keys(tokens).length} station token(s)`));
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => app.close().then(() => process.exit(0)));
